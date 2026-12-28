@@ -981,7 +981,7 @@ ThaiBulkSMS ตัดทิ้งเพราะไม่ฟรี และต�
 
 Cron Trigger รอบที่สองใน `workers/cron` (19:20 UTC = 02:20 เวลาไทย) →
 สั่ง D1 export ผ่าน REST API → ถามซ้ำจนได้ `signed_url` → **สตรีม**ลง bucket
-`precare-backup` เป็น `d1/precare-YYYY-MM-DD.sql` → ลบไฟล์ที่เกิน 30 วัน
+`precare-backup` เป็น `d1/<database-id>/precare-YYYY-MM-DD.sql` (แยกโฟลเดอร์ตามฐาน production กับ dev จึงไม่ทับกัน) → ลบไฟล์ที่เกิน 30 วัน
 
 | เรื่อง | ทำยังไง |
 |---|---|

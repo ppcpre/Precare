@@ -48,7 +48,7 @@
       "name": "precare-cron-dev",
       "observability": { "enabled": true },
       "triggers": { "crons": ["*/5 * * * *"] },
-      // bucket เดียวกับ production ได้ เพราะชื่อไฟล์คนละชุด (คนละ database id)
+      // bucket เดียวกับ production ได้ เพราะไฟล์อยู่คนละโฟลเดอร์ d1/<database id>/
       // แต่ bucket ต้องมีจริงก่อน ไม่งั้น deploy ไม่ผ่าน
       "r2_buckets": [{ "binding": "BACKUP_BUCKET", "bucket_name": "precare-backup" }],
       "vars": {

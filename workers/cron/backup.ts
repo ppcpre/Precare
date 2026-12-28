@@ -47,10 +47,20 @@ export const KEEP_DAYS = 30;
 const POLL_TRIES = 20;
 const POLL_WAIT_MS = 3_000;
 
-const PREFIX = "d1/";
-const keyFor = (day: string) => `${PREFIX}precare-${day}.sql`;
+/**
+ * โฟลเดอร์แยกตาม database id
+ *
+ * production กับ dev ใช้ bucket เดียวกันและรัน 02:20 พร้อมกัน — ถ้าชื่อไฟล์
+ * ไม่มี id ของฐาน dump ของ dev จะทับของ production ในวันเดียวกัน และการลบ
+ * ของเก่าของฐานหนึ่งจะไปลบของอีกฐานด้วย
+ */
+const prefixOf = (dbId: string) => `d1/${dbId}/`;
+const keyFor = (dbId: string, day: string) => `${prefixOf(dbId)}precare-${day}.sql`;
 /** คืนวันที่จากชื่อไฟล์ — null เมื่อไม่ใช่ไฟล์ที่รอบนี้เป็นคนตั้งชื่อ */
-const dayOf = (key: string) => key.match(/^d1\/precare-(\d{4}-\d{2}-\d{2})\.sql$/)?.[1] ?? null;
+const dayOf = (dbId: string, key: string) =>
+  key.startsWith(prefixOf(dbId))
+    ? (key.slice(prefixOf(dbId).length).match(/^precare-(\d{4}-\d{2}-\d{2})\.sql$/)?.[1] ?? null)
+    : null;
 
 export interface BackupDeps {
   fetch?: typeof fetch;
@@ -111,11 +121,11 @@ export async function runBackup(env: BackupEnv, deps: BackupDeps = {}): Promise<
     const dump = await f(signed);
     if (!dump.ok || !dump.body) throw new Error(`โหลด dump ไม่ได้ (${dump.status})`);
 
-    const key = keyFor(now.toISOString().slice(0, 10));
+    const key = keyFor(env.CF_DATABASE_ID, now.toISOString().slice(0, 10));
     // ส่งเป็นสตรีม ไม่ใช่ arrayBuffer — ฐานโตขึ้นเมื่อไหร่ตัวนี้จะล้มเงียบๆ
     const put = await env.BACKUP_BUCKET.put(key, dump.body);
 
-    const removed = await prune(env.BACKUP_BUCKET, now);
+    const removed = await prune(env.BACKUP_BUCKET, env.CF_DATABASE_ID, now);
     return record(env, { status: "ok", key, bytes: put?.size ?? undefined, removed });
   } catch (e) {
     // ข้อความอย่างเดียว ห้ามใส่ token หรือข้อมูลผู้ใช้ลงตาราง
@@ -128,14 +138,14 @@ interface ExportBody {
 }
 
 /** ลบไฟล์ที่เก่ากว่า KEEP_DAYS — คืนจำนวนที่ลบ */
-async function prune(bucket: R2Bucket, now: Date): Promise<number> {
+async function prune(bucket: R2Bucket, dbId: string, now: Date): Promise<number> {
   const cutoff = dayBefore(now, KEEP_DAYS);
-  const listed = await bucket.list({ prefix: PREFIX });
+  const listed = await bucket.list({ prefix: prefixOf(dbId) });
   const old = listed.objects
     .map((o) => o.key)
     // ไฟล์ที่ชื่อไม่เข้าแบบไม่ใช่ของเรา ปล่อยไว้ ไม่ใช่หน้าที่รอบนี้จะไปลบ
     .filter((k) => {
-      const day = dayOf(k);
+      const day = dayOf(dbId, k);
       return day !== null && day < cutoff;
     });
   if (old.length > 0) await bucket.delete(old);

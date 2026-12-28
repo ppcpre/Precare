@@ -93,8 +93,8 @@ describe("สำรอง D1 ขึ้น R2", () => {
     });
 
     expect(r.status).toBe("ok");
-    expect(r.key).toBe("d1/precare-2026-11-13.sql");
-    expect([...bucket.keys]).toContain("d1/precare-2026-11-13.sql");
+    expect(r.key).toBe("d1/dbid/precare-2026-11-13.sql");
+    expect([...bucket.keys]).toContain("d1/dbid/precare-2026-11-13.sql");
     expect(fetchFn.calls).toEqual(["start", "poll", "download"]);
   });
 
@@ -171,9 +171,9 @@ describe("สำรอง D1 ขึ้น R2", () => {
 
   describe("ลบของเก่าตามอายุ", () => {
     it("ลบไฟล์ที่เกิน 30 วัน และเก็บของใหม่ไว้", async () => {
-      const เก่า = `d1/precare-${dayBefore(NOW, KEEP_DAYS + 1)}.sql`;
-      const พอดีขอบ = `d1/precare-${dayBefore(NOW, KEEP_DAYS)}.sql`;
-      const ใหม่ = `d1/precare-${dayBefore(NOW, 1)}.sql`;
+      const เก่า = `d1/dbid/precare-${dayBefore(NOW, KEEP_DAYS + 1)}.sql`;
+      const พอดีขอบ = `d1/dbid/precare-${dayBefore(NOW, KEEP_DAYS)}.sql`;
+      const ใหม่ = `d1/dbid/precare-${dayBefore(NOW, 1)}.sql`;
       const bucket = fakeBucket([เก่า, พอดีขอบ, ใหม่]);
 
       const r = await runBackup(backupEnv({ BACKUP_BUCKET: bucket as unknown as R2Bucket }), {
@@ -190,7 +190,7 @@ describe("สำรอง D1 ขึ้น R2", () => {
 
     /** ไฟล์ที่ไม่ใช่ของรอบนี้ตั้งชื่อ ไม่ใช่หน้าที่เราไปลบ */
     it("ไม่แตะไฟล์ที่ชื่อไม่เข้าแบบ", async () => {
-      const แปลกปลอม = "d1/manual-dump-2020-01-01.sql";
+      const แปลกปลอม = "d1/dbid/manual-dump-2020-01-01.sql";
       const bucket = fakeBucket([แปลกปลอม]);
 
       await runBackup(backupEnv({ BACKUP_BUCKET: bucket as unknown as R2Bucket }), {
@@ -202,6 +202,35 @@ describe("สำรอง D1 ขึ้น R2", () => {
       expect(bucket.deleted).toEqual([]);
       expect([...bucket.keys]).toContain(แปลกปลอม);
     });
+  });
+
+  /**
+   * production กับ dev ใช้ bucket เดียวกัน และรันเวลาเดียวกัน (02:20)
+   * ถ้าชื่อไฟล์ไม่แยกตามฐาน dump ของ dev จะทับของ production ในวันเดียวกัน
+   * แล้วของสำรองที่คิดว่ามีอยู่ก็กลายเป็นข้อมูลทดสอบ — รู้ตัวอีกทีตอนกู้
+   */
+  it("สองฐานใช้ bucket เดียวกันต้องไม่ทับกัน และไม่ลบของกันและกัน", async () => {
+    const bucket = fakeBucket();
+    const old = (db: string) => `d1/${db}/precare-${dayBefore(NOW, KEEP_DAYS + 1)}.sql`;
+    bucket.keys.add(old("prod-db"));
+    bucket.keys.add(old("dev-db"));
+    const run = (db: string) =>
+      runBackup(backupEnv({ BACKUP_BUCKET: bucket as unknown as R2Bucket, CF_DATABASE_ID: db }), {
+        fetch: fakeApi() as unknown as typeof fetch,
+        sleep,
+        now,
+      });
+
+    const prod = await run("prod-db");
+    const dev = await run("dev-db");
+
+    expect(prod.key).not.toBe(dev.key);
+    expect([...bucket.keys]).toContain(prod.key);
+    expect([...bucket.keys]).toContain(dev.key);
+    // แต่ละรอบลบได้แค่ของเก่าของฐานตัวเอง
+    expect(prod.removed).toBe(1);
+    expect(dev.removed).toBe(1);
+    expect(bucket.deleted).toEqual([old("prod-db"), old("dev-db")]);
   });
 
   it("ย้อนวันข้ามเดือนได้ถูก", () => {
