@@ -229,7 +229,12 @@ const KICK_COLS = {
   events: trackingSessions.events,
   note: trackingSessions.note,
   strength: trackingSessions.strength,
+  kind: trackingSessions.kind,
+  meal: trackingSessions.meal,
 };
+
+/** ทั้งสองวิธีนับลูกดิ้น — มีรอบที่กำลังนับได้ทีละรอบเท่านั้น ไม่ว่าวิธีไหน */
+const KICK_KINDS = ["kick", "kick_meal"] as const;
 
 /**
  * รอบที่ยังนับอยู่ (ถ้ามี)
@@ -248,7 +253,7 @@ export async function getActiveKickSession(
     .where(
       and(
         eq(trackingSessions.familyId, familyId),
-        eq(trackingSessions.kind, "kick"),
+        inArray(trackingSessions.kind, [...KICK_KINDS]),
         isNull(trackingSessions.endedAt),
       ),
     )
@@ -276,6 +281,43 @@ export async function listKickSessions(db: Db, familyId: string, limit = 30) {
     .orderBy(desc(trackingSessions.startedAt))
     .limit(limit);
   return rows.map(toView);
+}
+
+/**
+ * รอบนับหลังอาหารตั้งแต่วันที่ให้มา (YYYY-MM-DD) — รวมรอบที่ยังนับอยู่ด้วย
+ * เพราะการ์ด "วันนี้" ต้องเห็นว่ามื้อนั้นเริ่มไปแล้ว
+ */
+export async function listMealSessions(db: Db, familyId: string, sinceDay: string, limit = 200) {
+  return db
+    .select({
+      id: trackingSessions.id,
+      startedAt: trackingSessions.startedAt,
+      endedAt: trackingSessions.endedAt,
+      events: trackingSessions.events,
+      meal: trackingSessions.meal,
+      mealDay: trackingSessions.mealDay,
+    })
+    .from(trackingSessions)
+    .where(
+      and(
+        eq(trackingSessions.familyId, familyId),
+        eq(trackingSessions.kind, "kick_meal"),
+        gte(trackingSessions.startedAt, sinceDay),
+      ),
+    )
+    .orderBy(desc(trackingSessions.startedAt))
+    .limit(limit);
+}
+
+/** วิธีนับที่ครอบครัวนี้ใช้ล่าสุด — ใช้เปิดหน้ามาที่วิธีเดิม ไม่ต้องเลือกใหม่ทุกวัน */
+export async function lastKickKind(db: Db, familyId: string): Promise<"kick" | "kick_meal" | null> {
+  const row = await db
+    .select({ kind: trackingSessions.kind })
+    .from(trackingSessions)
+    .where(and(eq(trackingSessions.familyId, familyId), inArray(trackingSessions.kind, [...KICK_KINDS])))
+    .orderBy(desc(trackingSessions.startedAt))
+    .get();
+  return row?.kind === "kick_meal" ? "kick_meal" : row ? "kick" : null;
 }
 
 export async function getAppointmentById(db: Db, familyId: string, id: string) {

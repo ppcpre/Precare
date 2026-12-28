@@ -103,13 +103,14 @@ test("นับครบรอบ และรอบอยู่รอดตอ�
     await expect(page.getByText("รอบที่ผ่านมา")).toBeVisible();
     // ยอดที่บันทึกไว้ต้องเป็น 10 จริง ไม่ใช่ 10 เฉพาะบนหน้าจอ
     await expect(
-      page.getByText("10 ครั้ง"),
+      // exact — แถบสลับวิธีมีป้าย "ครบ 10 ครั้ง" ซึ่งไม่ใช่ตัวเลขของรอบ
+      page.getByText("10 ครั้ง", { exact: true }),
       "หน้าจอขึ้นครบ 10 แต่เซิร์ฟเวอร์เก็บไม่ครบ",
     ).toBeVisible();
   });
 
   await test.step("ประวัติขึ้นแล้ว และยังไม่มีคำที่ให้ความมั่นใจ", async () => {
-    await expect(page.getByText("10 ครั้ง").first()).toBeVisible();
+    await expect(page.getByText("10 ครั้ง", { exact: true }).first()).toBeVisible();
     await expectNoReassurance(page);
   });
 });

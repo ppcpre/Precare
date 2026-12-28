@@ -1,12 +1,22 @@
 "use server";
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { trackingSessions } from "@/db/schema";
 import { editorAction, AppError } from "@/lib/safe-action";
 import type { Db } from "@/db";
 import { STALE_HOURS, TARGET_COUNT, parseEvents } from "@/lib/kicks";
+import { MEALS, MEAL_MIN_COUNT, MEAL_WINDOW_MIN, isWindowOver, windowEnd } from "@/lib/kick-meal";
+
+/** ทั้งสองวิธีนับ — มีรอบที่กำลังนับได้ทีละรอบ ไม่ว่าวิธีไหน */
+const KICK_KINDS = ["kick", "kick_meal"] as const;
+
+/**
+ * เวลาจบชั่วโมงของรอบหลังอาหาร คิดใน SQL — รูปแบบเดียวกับ localIso
+ * startedAt เป็นเวลาท้องถิ่นไม่มีโซน SQLite บวกเวลาตรงๆ โดยไม่แปลงโซน
+ */
+const mealEndSql = sql`strftime('%Y-%m-%dT%H:%M:%S', ${trackingSessions.startedAt}, ${`+${MEAL_WINDOW_MIN} minutes`})`;
 
 /** กันข้อมูลบวมจากการแตะรัวโดยไม่ตั้งใจ — รอบจริงไม่มีทางเกินนี้ */
 const MAX_EVENTS = 200;
@@ -20,15 +30,25 @@ const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/, "ร
 
 export const startKickSession = editorAction
   .metadata({ name: "startKickSession" })
-  .inputSchema(z.object({ at: localTime }))
+  .inputSchema(
+    z.object({
+      at: localTime,
+      /** ใส่มื้อ = นับหลังอาหาร 1 ชั่วโมง · ไม่ใส่ = นับครบ 10 ครั้ง */
+      meal: z.enum(MEALS).optional(),
+    }),
+  )
   .action(async ({ parsedInput, ctx }) => {
     const existing = await ctx.db
-      .select({ id: trackingSessions.id, startedAt: trackingSessions.startedAt })
+      .select({
+        id: trackingSessions.id,
+        startedAt: trackingSessions.startedAt,
+        kind: trackingSessions.kind,
+      })
       .from(trackingSessions)
       .where(
         and(
           eq(trackingSessions.familyId, ctx.familyId),
-          eq(trackingSessions.kind, "kick"),
+          inArray(trackingSessions.kind, [...KICK_KINDS]),
           isNull(trackingSessions.endedAt),
         ),
       )
@@ -38,7 +58,11 @@ export const startKickSession = editorAction
     // มีรอบค้างที่ยังไม่เก่า = คนในบ้านอีกคนเพิ่งเริ่มไว้ ให้ใช้รอบเดิมต่อ
     // ไม่งั้นจะได้สองรอบที่นับเรื่องเดียวกันแยกกัน
     if (existing) {
-      const fresh = new Date(existing.startedAt).getTime() >= Date.now() - STALE_HOURS * 3600_000;
+      const fresh =
+        existing.kind === "kick_meal"
+          ? // รอบหลังอาหารหมดอายุเมื่อครบชั่วโมง ไม่ใช่ 12 ชั่วโมง — มื้อถัดไปต้องเริ่มใหม่ได้
+            !isWindowOver(existing.startedAt, new Date(parsedInput.at).getTime())
+          : new Date(existing.startedAt).getTime() >= Date.now() - STALE_HOURS * 3600_000;
       if (fresh) return { id: existing.id, resumed: true };
       // รอบเก่าที่ลืมปิด ปิดให้ก่อนเริ่มรอบใหม่
       await closeStale(ctx.db, ctx.familyId, existing.id);
@@ -49,9 +73,12 @@ export const startKickSession = editorAction
       id,
       familyId: ctx.familyId,
       createdBy: ctx.user.id,
-      kind: "kick",
+      kind: parsedInput.meal ? "kick_meal" : "kick",
+      meal: parsedInput.meal ?? null,
+      mealDay: parsedInput.meal ? parsedInput.at.slice(0, 10) : null,
       startedAt: parsedInput.at,
-      targetCount: TARGET_COUNT,
+      // รอบหลังอาหารเก็บเกณฑ์ต่อชั่วโมงไว้ในช่องเป้า — ย้อนดูได้ว่าตอนนั้นใช้เกณฑ์ไหน
+      targetCount: parsedInput.meal ? MEAL_MIN_COUNT : TARGET_COUNT,
       events: "[]",
     });
     revalidatePath("/kicks");
@@ -69,13 +96,23 @@ export const startKickSession = editorAction
 async function closeStale(db: Db, familyId: string, id: string) {
   const scope = and(eq(trackingSessions.id, id), eq(trackingSessions.familyId, familyId));
   const row = await db
-    .select({ events: trackingSessions.events, startedAt: trackingSessions.startedAt })
+    .select({
+      events: trackingSessions.events,
+      startedAt: trackingSessions.startedAt,
+      kind: trackingSessions.kind,
+    })
     .from(trackingSessions)
     .where(scope)
     .get();
   if (!row) return;
   const events = parseEvents(row.events);
-  const endedAt = events.length ? events[events.length - 1].at : row.startedAt;
+  // รอบหลังอาหารจบที่ครบชั่วโมงเสมอ — นั่นคือช่วงที่นับจริง ไม่ใช่ตอนแตะครั้งสุดท้าย
+  const endedAt =
+    row.kind === "kick_meal"
+      ? windowEnd(row.startedAt)
+      : events.length
+        ? events[events.length - 1].at
+        : row.startedAt;
   await db.update(trackingSessions).set({ endedAt }).where(scope);
 }
 
@@ -102,23 +139,31 @@ export const recordKick = editorAction
      * json_insert กับ '$[#]' ต่อท้าย array ให้ในตัว statement เดียว จึง atomic
      * และ json_array_length นับจากค่าหลังเขียนแล้ว ไม่ใช่ค่าที่อ่านมาก่อนหน้า
      */
-    const guard = and(
-      eq(trackingSessions.id, parsedInput.sessionId),
-      eq(trackingSessions.familyId, ctx.familyId),
-      isNull(trackingSessions.endedAt),
-    );
-
     const res = await ctx.db
       .update(trackingSessions)
       .set({
         events: sql`json_insert(${trackingSessions.events}, '$[#]', json_object('at', ${parsedInput.at}))`,
       })
-      .where(and(guard, sql`json_array_length(${trackingSessions.events}) < ${MAX_EVENTS}`));
+      .where(
+        and(
+          eq(trackingSessions.id, parsedInput.sessionId),
+          eq(trackingSessions.familyId, ctx.familyId),
+          isNull(trackingSessions.endedAt),
+          sql`json_array_length(${trackingSessions.events}) < ${MAX_EVENTS}`,
+          // แตะหลังครบชั่วโมงของรอบหลังอาหารไม่นับ — ตัวเลขต้องเป็นของชั่วโมงนั้นจริงๆ
+          sql`(${trackingSessions.kind} <> 'kick_meal' OR ${parsedInput.at} < ${mealEndSql})`,
+        ),
+      );
 
     if (!res.meta.changes) {
       // แยกให้ชัดว่าไม่เจอ ปิดไปแล้ว หรือครบจำนวนสูงสุด ไม่งั้นดีบักไม่ออก
       const row = await ctx.db
-        .select({ endedAt: trackingSessions.endedAt, events: trackingSessions.events })
+        .select({
+          endedAt: trackingSessions.endedAt,
+          events: trackingSessions.events,
+          kind: trackingSessions.kind,
+          startedAt: trackingSessions.startedAt,
+        })
         .from(trackingSessions)
         .where(
           and(
@@ -129,6 +174,9 @@ export const recordKick = editorAction
         .get();
       if (!row) throw new AppError("ไม่พบรอบการนับนี้");
       if (row.endedAt) throw new AppError("รอบนี้ปิดไปแล้ว");
+      if (row.kind === "kick_meal" && parsedInput.at >= windowEnd(row.startedAt)) {
+        throw new AppError("ครบ 1 ชั่วโมงแล้ว ครั้งนี้ไม่นับรวม");
+      }
       throw new AppError("บันทึกครบจำนวนสูงสุดแล้ว");
     }
 
@@ -173,7 +221,9 @@ export const finishKickSession = editorAction
     const res = await ctx.db
       .update(trackingSessions)
       .set({
-        endedAt: parsedInput.at,
+        // รอบหลังอาหาร: กดบันทึกช้าก็ยังจบที่ครบชั่วโมง ไม่ใช่ตอนกด
+        endedAt: sql`CASE WHEN ${trackingSessions.kind} = 'kick_meal' AND ${parsedInput.at} > ${mealEndSql}
+          THEN ${mealEndSql} ELSE ${parsedInput.at} END`,
         note: parsedInput.note?.trim() || null,
         strength: parsedInput.strength ?? null,
       })
@@ -229,7 +279,7 @@ export const deleteKickSession = editorAction
         and(
           eq(trackingSessions.id, parsedInput.sessionId),
           eq(trackingSessions.familyId, ctx.familyId),
-          eq(trackingSessions.kind, "kick"),
+          inArray(trackingSessions.kind, [...KICK_KINDS]),
         ),
       );
     if (!res.meta.changes) throw new AppError("ไม่พบรอบการนับนี้");
@@ -237,4 +287,65 @@ export const deleteKickSession = editorAction
     revalidatePath("/dashboard");
     revalidatePath("/visit");
     return { ok: true };
+  });
+
+/**
+ * นับต่ออีก 1 ชั่วโมง — ใช้เมื่อมื้อนั้นได้ต่ำกว่าเกณฑ์
+ *
+ * ปิดรอบเดิม (จบที่ครบชั่วโมง) แล้วเปิดรอบใหม่ของมื้อเดียวกันทันที
+ * แยกเป็นสองรอบ ไม่ขยายรอบเดิมเป็นสองชั่วโมง เพราะเกณฑ์เป็นต่อชั่วโมง
+ * และหมอจะถามว่าชั่วโมงแรกได้เท่าไหร่ ชั่วโมงที่สองได้เท่าไหร่
+ */
+export const continueMealSession = editorAction
+  .metadata({ name: "continueMealSession" })
+  .inputSchema(idInput.extend({ at: localTime }))
+  .action(async ({ parsedInput, ctx }) => {
+    const scope = and(
+      eq(trackingSessions.id, parsedInput.sessionId),
+      eq(trackingSessions.familyId, ctx.familyId),
+      eq(trackingSessions.kind, "kick_meal"),
+      isNull(trackingSessions.endedAt),
+    );
+    const row = await ctx.db
+      .select({
+        startedAt: trackingSessions.startedAt,
+        meal: trackingSessions.meal,
+        mealDay: trackingSessions.mealDay,
+      })
+      .from(trackingSessions)
+      .where(scope)
+      .get();
+    if (!row) throw new AppError("ไม่พบรอบที่กำลังนับอยู่");
+
+    const end = windowEnd(row.startedAt);
+    const at = parsedInput.at < end ? parsedInput.at : end;
+    const id = crypto.randomUUID();
+    // batch = ทำทั้งสองอย่างหรือไม่ทำเลย ไม่มีทางได้รอบเดิมปิดแต่รอบใหม่ไม่เกิด
+    await ctx.db.batch([
+      ctx.db
+        .update(trackingSessions)
+        .set({ endedAt: at })
+        .where(
+          and(
+            eq(trackingSessions.id, parsedInput.sessionId),
+            eq(trackingSessions.familyId, ctx.familyId),
+            isNull(trackingSessions.endedAt),
+          ),
+        ),
+      ctx.db.insert(trackingSessions).values({
+        id,
+        familyId: ctx.familyId,
+        createdBy: ctx.user.id,
+        kind: "kick_meal",
+        meal: row.meal,
+        // วันเดียวกับชั่วโมงแรก แม้ชั่วโมงนี้จะเริ่มหลังเที่ยงคืน
+        mealDay: row.mealDay ?? row.startedAt.slice(0, 10),
+        startedAt: parsedInput.at,
+        targetCount: MEAL_MIN_COUNT,
+        events: "[]",
+      }),
+    ]);
+    revalidatePath("/kicks");
+    revalidatePath("/dashboard");
+    return { id };
   });

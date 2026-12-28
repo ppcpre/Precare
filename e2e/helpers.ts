@@ -1,4 +1,4 @@
-import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { deflateSync } from "node:zlib";
 
 /** อีเมลไม่ซ้ำต่อรัน — เทสต์เขียนลง D1 ตัวเดียวกัน ถ้าใช้อีเมลตายตัวจะชนกันเอง */
@@ -313,4 +313,19 @@ export async function pickFiles(page: Page, files: FilePayload[]) {
     page.getByRole("button", { name: "เลือกไฟล์", exact: true }).click(),
   ]);
   await chooser.setFiles(files);
+}
+
+/**
+ * แตะปุ่มบนหน้าที่ขยับตัวเลขก่อนเซิร์ฟเวอร์ตอบ (นับลูกดิ้น จับเวลาการบีบตัว) แล้วรอให้คำขอของ**การแตะนี้**ถึงฐานข้อมูล
+ *
+ * ตัวเลขบนจอพิสูจน์แค่ว่า React ทำงาน ไม่ได้พิสูจน์ว่าเก็บลงฐานแล้ว
+ * ถ้าแตะแล้วเปลี่ยนหน้าทันที เบราว์เซอร์จะยกเลิกคำขอที่ยังค้าง
+ *
+ * ผูกกับคำขอที่การคลิกนี้สร้าง ไม่ใช่ waitForResponse เฉยๆ ซึ่งจะได้คำตอบของการแตะครั้งก่อน
+ * และไม่รอ response.finished() — สตรีม RSC ของ server action ปิดไม่ทัน เทสต์จะค้าง
+ */
+export async function tapAndSave(page: Page, button: Locator) {
+  const req = page.waitForRequest((r) => r.method() === "POST");
+  await button.click();
+  await (await req).response();
 }

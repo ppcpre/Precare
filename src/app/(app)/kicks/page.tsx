@@ -1,6 +1,13 @@
 import { redirect } from "next/navigation";
 import { AlertCircle, Footprints } from "lucide-react";
-import { requireFamilyContext, getActiveKickSession, getDashboard, listKickSessions } from "@/lib/queries";
+import {
+  requireFamilyContext,
+  getActiveKickSession,
+  getDashboard,
+  lastKickKind,
+  listKickSessions,
+  listMealSessions,
+} from "@/lib/queries";
 import { can } from "@/lib/authz";
 import { cn } from "@/lib/cn";
 import { thaiDate } from "@/lib/format";
@@ -15,10 +22,21 @@ import {
 import { KickCounter } from "@/components/kicks/counter";
 import { StartKickButton } from "@/components/kicks/start-button";
 import { DeleteKickSession } from "@/components/kicks/delete-session";
+import { MealCounter } from "@/components/kicks/meal-counter";
+import { MealHistory } from "@/components/kicks/meal-history";
+import { MealToday } from "@/components/kicks/meal-today";
+import { MethodSwitch, type KickMethod } from "@/components/kicks/method-switch";
+import { buildMealDays, emptyDay } from "@/lib/kick-meal";
+import { localToday, shiftDay } from "@/lib/local-time";
 
 export const metadata = { title: "นับลูกดิ้น · Pre Care" };
 
-export default async function KicksPage() {
+export default async function KicksPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ m?: string }>;
+}) {
+  const sp = await searchParams;
   let ctx;
   try {
     ctx = await requireFamilyContext("viewer");
@@ -29,15 +47,36 @@ export default async function KicksPage() {
     throw e;
   }
 
-  const [active, sessions, dash] = await Promise.all([
+  // วันของแม่ ไม่ใช่วันของ worker (UTC) — เวลาที่เก็บเป็นเวลาไทยแบบไม่มีโซน
+  const today = localToday();
+  const [active, sessions, dash, mealRows, lastKind] = await Promise.all([
     getActiveKickSession(ctx.db, ctx.familyId),
     listKickSessions(ctx.db, ctx.familyId),
     getDashboard(ctx.db, ctx.familyId, ctx.user.id),
+    listMealSessions(ctx.db, ctx.familyId, shiftDay(today, -29)),
+    lastKickKind(ctx.db, ctx.familyId),
   ]);
 
   const canEdit = can.writeRecords(ctx.role);
   const week = dash.ga?.weeks ?? null;
   const avg = averageMs(sessions);
+
+  const mealDays = buildMealDays(mealRows);
+  const todayMeals = mealDays.find((d) => d.day === today) ?? emptyDay(today);
+
+  /**
+   * วิธีที่แสดง: รอบที่กำลังนับอยู่ชนะทุกอย่าง → ที่เลือกจากแถบสลับ → วิธีที่ครอบครัวใช้ล่าสุด
+   * ไม่เก็บเป็นการตั้งค่าแยก — วิธีที่นับจริงล่าสุดคือคำตอบที่ตรงที่สุดอยู่แล้ว
+   */
+  const method: KickMethod = active
+    ? active.kind === "kick_meal"
+      ? "meal"
+      : "ten"
+    : sp.m === "meal" || sp.m === "ten"
+      ? sp.m
+      : lastKind === "kick_meal"
+        ? "meal"
+        : "ten";
 
   return (
     <div className="flex flex-col gap-3">
@@ -48,8 +87,20 @@ export default async function KicksPage() {
         </h1>
       </header>
 
+      {/* ระหว่างนับไม่มีแถบสลับ — สลับวิธีกลางรอบไม่มีความหมาย และกดพลาดได้ง่าย */}
+      {!active && <MethodSwitch method={method} />}
+
       {active ? (
-        <KickCounter session={active} canEdit={canEdit} />
+        active.kind === "kick_meal" ? (
+          <MealCounter session={active} today={todayMeals} canEdit={canEdit} />
+        ) : (
+          <KickCounter session={active} canEdit={canEdit} />
+        )
+      ) : method === "meal" ? (
+        <>
+          {week != null && week < START_WEEK && <EarlyNote week={week} />}
+          <MealToday day={todayMeals} canEdit={canEdit} />
+        </>
       ) : (
         <StartPanel week={week} avg={avg} sessions={sessions} canEdit={canEdit} />
       )}
@@ -61,7 +112,11 @@ export default async function KicksPage() {
         ถ้ารู้สึกว่าลูกดิ้นน้อยลงหรือผิดไปจากเดิม ให้ติดต่อโรงพยาบาลทันที ไม่ต้องรอนับให้ครบ
       </p>
 
-      {sessions.length > 0 && <History sessions={sessions} avg={avg} canEdit={canEdit} />}
+      {method === "meal" ? (
+        <MealHistory days={mealDays.filter((d) => d.day !== today)} />
+      ) : (
+        sessions.length > 0 && <History sessions={sessions} avg={avg} canEdit={canEdit} />
+      )}
     </div>
   );
 }
@@ -93,20 +148,7 @@ function StartPanel({
   const last = sessions[0];
   return (
     <div className="flex flex-col gap-3 rounded-md border border-cream-200 bg-white p-4 shadow-[var(--shadow-card)]">
-      {tooEarly && (
-        <div className="flex flex-col gap-2 rounded-sm bg-cream-100 px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-ink-900">ยังไม่ถึงช่วงที่นับได้</span>
-            <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] text-ink-600">
-              เริ่มสัปดาห์ที่ {START_WEEK}
-            </span>
-          </div>
-          <p className="text-xs leading-relaxed text-ink-600">
-            ตอนนี้อายุครรภ์ {week} สัปดาห์ การดิ้นยังไม่เป็นเวลา ตัวเลขที่นับได้จึงยังเทียบอะไรไม่ได้
-            — ลองใช้ดูก่อนได้ และลบรอบที่ไม่ต้องการทิ้งได้
-          </p>
-        </div>
-      )}
+      {tooEarly && <EarlyNote week={week} />}
       <p className="text-[13px] leading-relaxed text-ink-600">
         แนะนำให้นับวันละครั้ง เวลาเดิมทุกวัน เพราะลูกมีช่วงตื่นเป็นเวลาของตัวเอง
       </p>
@@ -125,6 +167,24 @@ function StartPanel({
           คุณมีสิทธิ์ดูอย่างเดียวในครอบครัวนี้
         </p>
       )}
+    </div>
+  );
+}
+
+/** ป้ายก่อนสัปดาห์ที่เริ่มนับ — บอกไว้ แต่ไม่ห้าม (ใช้ทั้งสองวิธี) */
+function EarlyNote({ week }: { week: number }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-sm bg-cream-100 px-3 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[13px] font-medium text-ink-900">ยังไม่ถึงช่วงที่นับได้</span>
+        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] text-ink-600">
+          เริ่มสัปดาห์ที่ {START_WEEK}
+        </span>
+      </div>
+      <p className="text-xs leading-relaxed text-ink-600">
+        ตอนนี้อายุครรภ์ {week} สัปดาห์ การดิ้นยังไม่เป็นเวลา ตัวเลขที่นับได้จึงยังเทียบอะไรไม่ได้
+        — ลองใช้ดูก่อนได้ และลบรอบที่ไม่ต้องการทิ้งได้
+      </p>
     </div>
   );
 }

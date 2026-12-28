@@ -580,7 +580,12 @@ export const storageObjects = sqliteTable(
  * แทนที่จะเป็นจุดเวลาเดียว — ซึ่ง events เก็บเป็น JSON อยู่แล้วจึงรองรับได้เลย
  * ถ้าไม่ใส่ตอนนี้ วันหลังต้อง migrate ทั้งตาราง
  */
-export const TRACKING_KINDS = ["kick", "contraction"] as const;
+/**
+ * kick_meal = นับหลังอาหาร 3 มื้อ แยก kind จาก kick (นับครบ 10) เพราะตัวเลขคนละความหมาย
+ * — kick เก็บ "เวลาที่ใช้จนครบ" ส่วน kick_meal เก็บ "จำนวนใน 1 ชั่วโมง"
+ * ถ้าใช้ kind เดียวกัน ค่าเฉลี่ยและป้าย "ช้ากว่าปกติของคุณ" จะเอาสองอย่างมาปนกัน
+ */
+export const TRACKING_KINDS = ["kick", "contraction", "kick_meal"] as const;
 export type TrackingKind = (typeof TRACKING_KINDS)[number];
 
 /**
@@ -616,6 +621,13 @@ export const trackingSessions = sqliteTable(
      * เวลาที่ใช้จับได้จากตัวเลข แต่ความแรงมีแต่แม่เท่านั้นที่รู้
      */
     strength: integer("strength"),
+    /** มื้อของรอบนับหลังอาหาร (breakfast | lunch | dinner) — null สำหรับ kind อื่น */
+    meal: text("meal"),
+    /**
+     * วันของมื้อ (YYYY-MM-DD) — ชั่วโมงที่นับต่อของมื้อเย็นดึกข้ามเที่ยงคืนได้
+     * ถ้าใช้วันของ startedAt ชั่วโมงที่สองจะไปโผล่เป็นมื้อเย็นของวันใหม่
+     */
+    mealDay: text("meal_day"),
   },
   (t) => [
     index("idx_tracking_family").on(t.familyId, t.kind, t.startedAt),

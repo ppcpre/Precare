@@ -7,6 +7,7 @@ import {
   getPregnancy,
   listAppointments,
   listKickSessions,
+  listMealSessions,
   listLaborSessions,
   listPhotos,
   listVisitQuestions,
@@ -37,13 +38,14 @@ export async function GET() {
 
   const families = [];
   for (const m of memberships) {
-    const [fam, profile, logs, appts, photos, kicks, labor, questions] = await Promise.all([
+    const [fam, profile, logs, appts, photos, kicks, kickMeals, labor, questions] = await Promise.all([
       getFamily(db, m.familyId),
       getPregnancy(db, m.familyId),
       listWeeklyLogs(db, m.familyId),
       listAppointments(db, m.familyId),
       listPhotos(db, m.familyId),
       listKickSessions(db, m.familyId, 1000),
+      listMealSessions(db, m.familyId, "0000-00-00", 100_000),
       listLaborSessions(db, m.familyId, 1000),
       listVisitQuestions(db, m.familyId),
     ]);
@@ -56,6 +58,7 @@ export async function GET() {
       // เก็บ metadata ของไฟล์ ไม่ใช่ตัวไฟล์ — ดูเหตุผลด้านบน
       media: photos,
       kickSessions: kicks,
+      kickMealSessions: kickMeals,
       contractionSessions: labor,
       visitQuestions: questions,
     });

@@ -88,6 +88,9 @@ export type SessionRow = {
   events: string;
   note: string | null;
   strength: number | null;
+  /** ไม่ส่งมา = kick (นับครบ 10) — แถวเก่าและเทสต์เดิมจึงไม่ต้องแก้ */
+  kind?: string;
+  meal?: string | null;
 };
 
 /** 1-5 ตามวิธีของ Count the Kicks — ถามหลังครบเป้า */
@@ -105,6 +108,9 @@ export type SessionView = {
   note: string | null;
   /** ความแรงที่แม่ให้ไว้ตอนจบรอบ 1-5 — null ถ้ารอบเก่าที่ยังไม่มีฟิลด์นี้ */
   strength: number | null;
+  /** "kick" = นับครบ 10 · "kick_meal" = นับหลังอาหาร (ดู src/lib/kick-meal.ts) */
+  kind?: "kick" | "kick_meal";
+  meal?: string | null;
 };
 
 /**
@@ -138,6 +144,8 @@ export function toView(row: SessionRow): SessionView {
     durationMs: row.endedAt ? durationOf(row, events) : null,
     note: row.note,
     strength: row.strength,
+    kind: row.kind === "kick_meal" ? "kick_meal" : "kick",
+    meal: row.meal ?? null,
   };
 }
 
