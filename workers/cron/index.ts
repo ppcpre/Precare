@@ -10,6 +10,7 @@ import { runReminders, type CronEnv } from "./reminders";
 import { runMedicationReminders } from "./medications";
 import { runBabyReminders } from "./baby";
 import { runChildMedReminders } from "./child-meds";
+import { runKickMealReminders } from "./kick-meal";
 import { runBackup, type BackupEnv } from "./backup";
 
 /**
@@ -67,6 +68,13 @@ export default {
     ctx.waitUntil(
       runChildMedReminders(env).then((r) => {
         console.log(`child-meds due=${r.due} sent=${r.sent} removed=${r.removed}${r.skipped ? ` skipped=${r.skipped}` : ""}`);
+      }),
+    );
+
+    // เตือนให้นับลูกดิ้นหลังอาหาร — แยก waitUntil ด้วยเหตุผลเดียวกัน
+    ctx.waitUntil(
+      runKickMealReminders(env).then((r) => {
+        console.log(`kick-meal due=${r.due} sent=${r.sent} removed=${r.removed}${r.skipped ? ` skipped=${r.skipped}` : ""}`);
       }),
     );
 

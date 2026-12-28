@@ -16,7 +16,7 @@ import {
   account,
   appointmentReminders, appointments, careGroups, families, familyInvites, familyMembers, foodLogs,
   childMeasurements, childMilestones, children,
-  medicationDoses, medicationTimes, medications,
+  kickMealReminders, medicationDoses, medicationTimes, medications,
   photos, pregnancyProfileChanges, pregnancyProfiles, storageObjects, trackingSessions, user,
   visitQuestions, weeklyLogs,
 } from "@/db/schema";
@@ -296,6 +296,7 @@ export async function listMealSessions(db: Db, familyId: string, sinceDay: strin
       events: trackingSessions.events,
       meal: trackingSessions.meal,
       mealDay: trackingSessions.mealDay,
+      strength: trackingSessions.strength,
     })
     .from(trackingSessions)
     .where(
@@ -307,6 +308,14 @@ export async function listMealSessions(db: Db, familyId: string, sinceDay: strin
     )
     .orderBy(desc(trackingSessions.startedAt))
     .limit(limit);
+}
+
+/** เตือนนับหลังอาหารของฉันในครอบครัวนี้ — ของคนตั้งคนเดียว คนอื่นในบ้านไม่เห็น */
+export async function listMyKickMealReminders(db: Db, familyId: string, userId: string) {
+  return db
+    .select({ meal: kickMealReminders.meal, at: kickMealReminders.at })
+    .from(kickMealReminders)
+    .where(and(eq(kickMealReminders.familyId, familyId), eq(kickMealReminders.userId, userId)));
 }
 
 /** วิธีนับที่ครอบครัวนี้ใช้ล่าสุด — ใช้เปิดหน้ามาที่วิธีเดิม ไม่ต้องเลือกใหม่ทุกวัน */

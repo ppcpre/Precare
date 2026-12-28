@@ -1066,3 +1066,37 @@ export const childMedSent = sqliteTable(
     index("idx_child_med_sent_at").on(t.sentAt),
   ],
 );
+
+/**
+ * เตือนให้นับลูกดิ้นหลังอาหาร — ของคนตั้งคนเดียว (เหมือน babyReminders)
+ *
+ * มื้อละแถว เวลาเป็น HH:MM เวลาไทย = เวลาที่อยากให้เริ่มนับ (หลังกินเสร็จ)
+ * ปิด = ลบแถวทิ้ง ไม่มีสถานะ active — สามแถวต่อคนต่อครอบครัวเป็นอย่างมาก
+ *
+ * cron ข้ามมื้อที่คนในบ้านนับไปแล้ววันนี้ — เตือนให้นับสิ่งที่นับแล้วมีแต่รำคาญ
+ */
+export const kickMealReminders = sqliteTable(
+  "kick_meal_reminders",
+  {
+    id: text("id").primaryKey(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => families.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** breakfast | lunch | dinner (src/lib/kick-meal.ts) */
+    meal: text("meal").notNull(),
+    /** HH:MM เวลาไทย */
+    at: text("at").notNull(),
+    /** วันที่เตือนไปแล้ว (YYYY-MM-DD) — วันละครั้งต่อมื้อ */
+    lastSentOn: text("last_sent_on"),
+    /** ยิง push ล่าสุดเมื่อไหร่ (UTC) — /api/push/next ใช้หาว่า push ใบนี้เรื่องอะไร */
+    lastSentAt: text("last_sent_at"),
+    createdAt: text("created_at").notNull().default(nowIso),
+  },
+  (t) => [
+    uniqueIndex("uq_kick_meal_reminder").on(t.userId, t.familyId, t.meal),
+    index("idx_kick_meal_reminders_at").on(t.at),
+  ],
+);

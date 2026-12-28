@@ -2,6 +2,8 @@ import { AlertCircle, Check } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { MEAL_LABEL, MEAL_WINDOW_MIN, isBelowMin, latestAttempt, windowEnd, type MealDay } from "@/lib/kick-meal";
 import { StartKickButton } from "@/components/kicks/start-button";
+import { DeleteKickSession } from "@/components/kicks/delete-session";
+import { MEAL_DELETE_CONFIRM } from "@/components/kicks/meal-history";
 
 /**
  * การ์ด "วันนี้" ของวิธีหลังอาหาร — สามแถวเสมอ มื้อที่ยังไม่นับมีปุ่มเริ่มในแถวนั้นเลย
@@ -35,7 +37,9 @@ export function MealToday({ day, canEdit }: { day: MealDay; canEdit: boolean }) 
                 <span className="text-[15px] font-medium text-ink-900">{MEAL_LABEL[slot.meal]}</span>
                 <span className="text-xs text-ink-400 tabular-nums">
                   {last
-                    ? `${last.startedAt.slice(11, 16)}–${windowEnd(last.startedAt).slice(11, 16)}`
+                    ? `${last.startedAt.slice(11, 16)}–${windowEnd(last.startedAt).slice(11, 16)}${
+                        last.strength != null ? ` · แรง ${last.strength}/5` : ""
+                      }`
                     : "ยังไม่ได้นับ"}
                 </span>
               </span>
@@ -53,6 +57,14 @@ export function MealToday({ day, canEdit }: { day: MealDay; canEdit: boolean }) 
                     <AlertCircle size={18} strokeWidth={2} className="text-danger" aria-label="ต่ำกว่าเกณฑ์" />
                   ) : last.open ? null : (
                     <Check size={18} strokeWidth={2} className="text-success" aria-hidden />
+                  )}
+                  {canEdit && !last.open && (
+                    <DeleteKickSession
+                      id={last.id}
+                      label={`มื้อ${MEAL_LABEL[slot.meal]} ${last.startedAt.slice(11, 16)}`}
+                      confirmText={MEAL_DELETE_CONFIRM}
+                      after="/kicks?m=meal"
+                    />
                   )}
                 </span>
               ) : canEdit ? (

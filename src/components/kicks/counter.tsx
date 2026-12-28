@@ -10,13 +10,13 @@ import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/cn";
 import {
   SLOW_MINUTES,
-  STRENGTH_LABELS,
   elapsedMs,
   formatDuration,
   isOverTimeLimit,
   localIso,
   type SessionView,
 } from "@/lib/kicks";
+import { StrengthPicker } from "./strength-picker";
 import { discardKickSession, finishKickSession, recordKick, undoKick } from "@/actions/kicks";
 
 /**
@@ -273,35 +273,7 @@ function FinishPanel({
           {/* ถามความแรงหลังครบเป้า ตามวิธีของ Count the Kicks
               เวลาที่ใช้จับได้จากตัวเลข แต่ความแรงมีแต่แม่เท่านั้นที่รู้
               และการที่ "ดิ้นเบาลงกว่าเดิม" เป็นสัญญาณที่ตัวเลขจับไม่ได้เลย */}
-          <div className="flex flex-col gap-2">
-            <span className="text-sm text-ink-600">วันนี้ลูกดิ้นแรงแค่ไหน</span>
-            <div className="flex gap-1.5">
-              {STRENGTH_LABELS.map((label, i) => {
-                const value = i + 1;
-                const on = strength === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setStrength(value)}
-                    className={cn(
-                      // min-w-0 จำเป็น: flex-1 มี min-width:auto ตามค่าตั้งต้น ข้อความยาวจะดันจนล้นขอบจอ
-                      "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-sm border px-1 py-1.5",
-                      on ? "border-brown-500 bg-brown-100" : "border-cream-200 bg-white",
-                    )}
-                  >
-                    <span className={cn("text-[15px] font-semibold tabular-nums", on ? "text-brown-900" : "text-ink-600")}>
-                      {value}
-                    </span>
-                    <span className="w-full truncate text-center text-[10px] leading-tight text-ink-400">
-                      {label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <StrengthPicker value={strength} onChange={setStrength} />
 
           <Textarea
             label="บันทึกเพิ่มเติม"

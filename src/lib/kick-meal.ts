@@ -73,9 +73,17 @@ export type MealSessionRow = {
    * แยกจาก startedAt เพราะชั่วโมงที่นับต่อของมื้อเย็นดึกข้ามเที่ยงคืนได้
    */
   mealDay: string | null;
+  /** 1–5 ไม่บังคับ — แถวเก่าก่อนมีให้เลือกเป็น null */
+  strength?: number | null;
 };
 
-export type MealAttempt = { id: string; startedAt: string; count: number; open: boolean };
+export type MealAttempt = {
+  id: string;
+  startedAt: string;
+  count: number;
+  open: boolean;
+  strength: number | null;
+};
 
 export type MealSlot = {
   meal: Meal;
@@ -113,6 +121,7 @@ export function buildMealDays(rows: readonly MealSessionRow[]): MealDay[] {
       startedAt: r.startedAt,
       count: countInWindow(r.startedAt, parseEvents(r.events)),
       open: r.endedAt == null,
+      strength: r.strength ?? null,
     });
     meals.set(r.meal, list);
     byDay.set(day, meals);
@@ -145,3 +154,20 @@ export function emptyDay(day: string): MealDay {
   return { day, slots: MEALS.map((meal) => ({ meal, attempts: [] })), total: null, anyLow: false };
 }
 
+/**
+ * ป้ายสถานะบนการ์ด — บอกข้อเท็จจริงว่านับไปแล้วหรือยัง ไม่ใช่คำชมว่าครบ
+ *
+ * `meal` มีค่าเมื่อครอบครัวใช้วิธีหลังอาหาร (วันนี้ของวิธีนั้น)
+ * มื้อที่ยังเปิดอยู่ไม่นับว่า "นับแล้ว" — ยังไม่จบชั่วโมง
+ */
+export function kickCardStatus(o: { active: boolean; meal: MealDay | null; tenCountedToday: boolean }) {
+  if (o.active) return "กำลังนับอยู่";
+  if (o.meal) {
+    const done = o.meal.slots.filter((s) => {
+      const last = latestAttempt(s);
+      return last != null && !last.open;
+    }).length;
+    return done === 0 ? "วันนี้ยังไม่ได้นับ" : `นับแล้ว ${done}/${MEALS.length} มื้อ`;
+  }
+  return o.tenCountedToday ? "วันนี้นับแล้ว" : "วันนี้ยังไม่ได้นับ";
+}

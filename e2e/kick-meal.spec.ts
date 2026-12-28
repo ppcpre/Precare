@@ -64,6 +64,7 @@ test("หลังอาหาร: ต่ำกว่าเกณฑ์ต้อ
     await page.clock.fastForward("01:01:00");
     await expect(page.getByText("มื้อเย็น 3 ครั้ง")).toBeVisible();
     await expectNoReassurance(page);
+    await page.getByRole("button", { name: /^4/ }).click();
     await page.getByRole("button", { name: "บันทึก", exact: true }).click();
   });
 
@@ -73,6 +74,7 @@ test("หลังอาหาร: ต่ำกว่าเกณฑ์ต้อ
     // ค่าจากเซิร์ฟเวอร์ ไม่ใช่จากหน้าจอที่นับไว้ — พิสูจน์ว่าทุกการแตะถึงฐานข้อมูล
     await expect(today.getByText("3 ครั้ง", { exact: true })).toBeVisible();
     await expect(today.getByText("รวม 3 ครั้ง")).toBeVisible();
+    await expect(today.getByText(/แรง 4\/5/)).toBeVisible();
     // มื้อที่ยังไม่นับยังเป็นปุ่ม ไม่ใช่ 0 ครั้ง
     await expect(page.getByRole("button", { name: "เริ่มนับหลังมื้อกลางวัน" })).toBeVisible();
   });
@@ -80,5 +82,74 @@ test("หลังอาหาร: ต่ำกว่าเกณฑ์ต้อ
   await test.step("เปิดหน้าใหม่โดยไม่ระบุวิธี ต้องกลับมาที่วิธีหลังอาหารเอง", async () => {
     await gotoApp(page, "/kicks");
     await expect(page.getByRole("link", { name: "หลังอาหาร 3 มื้อ" })).toHaveAttribute("aria-current", "page");
+  });
+
+  await test.step("หน้าแรกแสดงวิธีหลังอาหาร — ต้องถึงสัปดาห์ 28 การ์ดถึงจะโผล่", async () => {
+    await gotoApp(page, "/profile/pregnancy");
+    const lmp = new Date(Date.now() - 30 * 7 * 86_400_000);
+    await page.getByLabel(/วันประจำเดือนครั้งสุดท้าย/).fill(lmp.toISOString().slice(0, 10));
+    await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+    // ฟอร์มพากลับหน้าแรกเองหลังบันทึกเสร็จ — รอตรงนี้คือรอให้บันทึกถึงฐานข้อมูล
+    await page.waitForURL(/\/dashboard$/, { timeout: 30_000 });
+    const card = page.getByRole("link", { name: /นับลูกดิ้นหลังอาหาร/ });
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText("นับแล้ว 1/3 มื้อ")).toBeVisible();
+    await expect(card.getByText("3 ครั้ง", { exact: true })).toBeVisible();
+    await expectNoReassurance(page);
+  });
+
+  await test.step("ลบรอบของวันนี้ได้ ลบชั่วโมงที่นับต่อแล้วกลับไปเป็นชั่วโมงแรก", async () => {
+    await gotoApp(page, "/kicks");
+    page.on("dialog", (d) => d.accept());
+    const today = page.getByRole("region", { name: "วันนี้" });
+
+    await tapAndSave(page, today.getByRole("button", { name: /^ลบรอบ มื้อเย็น/ }));
+    // ชั่วโมงแรกได้ 2 ครั้ง — ยังอยู่ และยังเป็นสีของต่ำกว่าเกณฑ์
+    await expect(today.getByText("2 ครั้ง", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(today.getByLabel("ต่ำกว่าเกณฑ์")).toBeVisible();
+
+    await tapAndSave(page, today.getByRole("button", { name: /^ลบรอบ มื้อเย็น/ }));
+    await expect(page.getByRole("button", { name: "เริ่มนับหลังมื้อเย็น" })).toBeVisible({ timeout: 30_000 });
+    await expect(today.getByText(/รวม/)).toHaveCount(0);
+  });
+});
+
+test("ตั้งเตือนนับหลังอาหาร: เปิด เปลี่ยนเวลา ปิด แล้วค่าต้องอยู่หลังโหลดใหม่", async ({ page }) => {
+  await signUp(page, uniqueEmail("kickremind"), "แม่ตั้งเตือน");
+  await completeOnboarding(page, "ครอบครัวตั้งเตือน");
+
+  await gotoApp(page, "/kicks?m=meal");
+  await page.getByRole("link", { name: "ตั้งเตือนนับหลังอาหาร" }).click();
+  await page.waitForURL(/\/kicks\/reminders$/, { timeout: 30_000 });
+  await gotoApp(page, "/kicks/reminders");
+
+  const breakfast = page.getByRole("switch", { name: "เตือนมื้อเช้า" });
+  const time = page.getByLabel("เวลาเตือนมื้อเช้า");
+  await expect(breakfast).toHaveAttribute("aria-checked", "false");
+  await expect(time).toHaveCount(0);
+
+  await test.step("เปิดเตือนมื้อเช้า", async () => {
+    await tapAndSave(page, breakfast);
+    await expect(time).toHaveValue("08:30");
+    await gotoApp(page, "/kicks/reminders");
+    await expect(breakfast).toHaveAttribute("aria-checked", "true");
+    await expect(time).toHaveValue("08:30");
+  });
+
+  await test.step("เปลี่ยนเวลาแล้วบันทึกเอง ไม่ต้องกดปุ่ม", async () => {
+    const req = page.waitForRequest((r) => r.method() === "POST");
+    await time.fill("07:45");
+    await (await req).response();
+    await gotoApp(page, "/kicks/reminders");
+    await expect(time).toHaveValue("07:45");
+    // มื้ออื่นไม่โดนไปด้วย
+    await expect(page.getByRole("switch", { name: "เตือนมื้อเย็น" })).toHaveAttribute("aria-checked", "false");
+  });
+
+  await test.step("ปิดเตือน", async () => {
+    await tapAndSave(page, breakfast);
+    await gotoApp(page, "/kicks/reminders");
+    await expect(breakfast).toHaveAttribute("aria-checked", "false");
+    await expect(time).toHaveCount(0);
   });
 });

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { AlertCircle, Footprints } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, Bell, Footprints } from "lucide-react";
 import {
   requireFamilyContext,
   getActiveKickSession,
@@ -80,11 +81,21 @@ export default async function KicksPage({
 
   return (
     <div className="flex flex-col gap-3">
-      <header className="flex items-center gap-2">
+      <header className="flex items-center justify-between gap-2">
         <h1 className="flex items-center gap-2 text-2xl font-semibold text-ink-900">
           <Footprints size={22} strokeWidth={1.9} className="text-peach-700" />
           นับลูกดิ้น
         </h1>
+        {/* เตือนมีแค่วิธีหลังอาหาร — วิธีนับครบ 10 ไม่ผูกกับเวลาไหนของวัน */}
+        {method === "meal" && !active && (
+          <Link
+            href="/kicks/reminders"
+            aria-label="ตั้งเตือนนับหลังอาหาร"
+            className="-mr-2 flex size-11 items-center justify-center rounded-full text-brown-700 hover:bg-cream-100"
+          >
+            <Bell size={20} strokeWidth={1.9} />
+          </Link>
+        )}
       </header>
 
       {/* ระหว่างนับไม่มีแถบสลับ — สลับวิธีกลางรอบไม่มีความหมาย และกดพลาดได้ง่าย */}
@@ -113,7 +124,7 @@ export default async function KicksPage({
       </p>
 
       {method === "meal" ? (
-        <MealHistory days={mealDays.filter((d) => d.day !== today)} />
+        <MealHistory days={mealDays.filter((d) => d.day !== today)} canEdit={canEdit} />
       ) : (
         sessions.length > 0 && <History sessions={sessions} avg={avg} canEdit={canEdit} />
       )}

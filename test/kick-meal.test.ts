@@ -12,6 +12,7 @@ import {
   emptyDay,
   isBelowMin,
   isWindowOver,
+  kickCardStatus,
   latestAttempt,
   remainingMs,
   windowEnd,
@@ -150,5 +151,52 @@ describe("buildMealDays()", () => {
 
   it("ข้ามรอบที่ไม่มีมื้อ (ข้อมูลเสีย) แทนที่จะพังทั้งหน้า", () => {
     expect(buildMealDays([row({ startedAt: "2026-12-28T08:00:00", meal: null })])).toEqual([]);
+  });
+});
+
+describe("ความแรงของมื้อ", () => {
+  it("ส่งต่อถึงรอบ — แถวเก่าที่ไม่มีค่าเป็น null ไม่ใช่ 0", () => {
+    const [d] = buildMealDays([
+      row({ startedAt: "2026-12-28T08:00:00", strength: 4 }),
+      row({ startedAt: "2026-12-28T12:30:00", meal: "lunch" }),
+    ]);
+    expect(latestAttempt(d.slots[0])?.strength).toBe(4);
+    expect(latestAttempt(d.slots[1])?.strength).toBeNull();
+  });
+});
+
+describe("ป้ายบนการ์ดหน้าแรก", () => {
+  const day = (rows: MealSessionRow[]) => buildMealDays(rows)[0];
+
+  it("วิธีหลังอาหาร: นับเฉพาะมื้อที่จบชั่วโมงแล้ว", () => {
+    const d = day([
+      row({ startedAt: "2026-12-28T08:00:00" }),
+      row({ startedAt: "2026-12-28T12:30:00", meal: "lunch", endedAt: null }),
+    ]);
+    expect(kickCardStatus({ active: false, meal: d, tenCountedToday: false })).toBe("นับแล้ว 1/3 มื้อ");
+    expect(kickCardStatus({ active: false, meal: emptyDay("2026-12-28"), tenCountedToday: false })).toBe(
+      "วันนี้ยังไม่ได้นับ",
+    );
+  });
+
+  it("กำลังนับมาก่อนทุกอย่าง", () => {
+    expect(kickCardStatus({ active: true, meal: null, tenCountedToday: true })).toBe("กำลังนับอยู่");
+  });
+
+  // เดิมการ์ดขึ้น "วันนี้ยังไม่ได้นับ" เสมอแม้เพิ่งนับเสร็จ
+  it("วิธีนับครบ 10: นับวันนี้แล้วต้องไม่บอกว่ายังไม่ได้นับ", () => {
+    expect(kickCardStatus({ active: false, meal: null, tenCountedToday: true })).toBe("วันนี้นับแล้ว");
+    expect(kickCardStatus({ active: false, meal: null, tenCountedToday: false })).toBe("วันนี้ยังไม่ได้นับ");
+  });
+
+  it("ไม่มีคำปลอบใจบนป้าย", () => {
+    const d = day([
+      row({ startedAt: "2026-12-28T08:00:00" }),
+      row({ startedAt: "2026-12-28T12:30:00", meal: "lunch" }),
+      row({ startedAt: "2026-12-28T19:00:00", meal: "dinner" }),
+    ]);
+    const text = kickCardStatus({ active: false, meal: d, tenCountedToday: false });
+    expect(text).toBe("นับแล้ว 3/3 มื้อ");
+    for (const w of ["ปกติ", "ปลอดภัย", "ครบแล้ว", "เรียบร้อย"]) expect(text).not.toContain(w);
   });
 });

@@ -7,6 +7,7 @@ import {
   childMeds,
   children,
   familyMembers,
+  kickMealReminders,
   medicationDoses,
   medicationTimes,
   medications,
@@ -16,6 +17,7 @@ import { getSessionUser } from "@/lib/session";
 import { thaiDate, timeOf } from "@/lib/format";
 import { localNowIso } from "@/lib/local-time";
 import { REMIND_TITLE, hoursLabel } from "@/lib/baby-reminder";
+import { MEALS, MEAL_LABEL, MEAL_WINDOW_MIN } from "@/lib/kick-meal";
 
 /**
  * บอก service worker ว่าจะเตือนเรื่องอะไร
@@ -107,6 +109,37 @@ export async function GET() {
         title: `ถึงเวลา${REMIND_TITLE[baby.kind]}`,
         body: `ผ่านไป ${hoursLabel(baby.everyMin)} แล้วนับจากครั้งล่าสุด${baby.childName ? ` · ${baby.childName}` : ""}`,
         url: baby.childId ? `/baby/${baby.childId}/log` : "/baby/pump",
+      },
+      { headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  /**
+   * เตือนนับลูกดิ้นหลังอาหารที่ cron เพิ่งยิงให้คนนี้ — วิธีเดียวกับเตือนบันทึกลูก
+   * (cron จด last_sent_at ก่อนยิง) กรองด้วยครอบครัวที่ยังเป็นสมาชิกอยู่
+   */
+  const kick = await db
+    .select({ meal: kickMealReminders.meal })
+    .from(kickMealReminders)
+    .innerJoin(
+      familyMembers,
+      and(
+        eq(familyMembers.familyId, kickMealReminders.familyId),
+        eq(familyMembers.userId, me.id),
+        eq(familyMembers.status, "active"),
+      ),
+    )
+    .where(and(eq(kickMealReminders.userId, me.id), gte(kickMealReminders.lastSentAt, recent)))
+    .orderBy(desc(kickMealReminders.lastSentAt))
+    .limit(1)
+    .get();
+
+  if (kick && (MEALS as readonly string[]).includes(kick.meal)) {
+    return Response.json(
+      {
+        title: `ถึงเวลานับลูกดิ้นหลังมื้อ${MEAL_LABEL[kick.meal as (typeof MEALS)[number]]}`,
+        body: `กินเสร็จแล้วกดเริ่ม นับ ${MEAL_WINDOW_MIN / 60} ชั่วโมง`,
+        url: "/kicks?m=meal",
       },
       { headers: { "cache-control": "no-store" } },
     );

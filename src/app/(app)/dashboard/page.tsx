@@ -11,6 +11,8 @@ import {
   getActiveLaborSession,
   getDashboard,
   listKickSessions,
+  listMealSessions,
+  lastKickKind,
   requireFamilyContext,
 } from "@/lib/queries";
 import { KickCard } from "@/components/kicks/dashboard-card";
@@ -21,7 +23,8 @@ import { familyMediaBase } from "@/lib/media-base";
 import { listChildren } from "@/lib/queries";
 import { latestBabyLogs, listBabyLogs, listMyReminders } from "@/lib/baby-queries";
 import { addSeconds, summarizeDay } from "@/lib/baby-log";
-import { localNowIso } from "@/lib/local-time";
+import { localNowIso, localToday } from "@/lib/local-time";
+import { buildMealDays, emptyDay } from "@/lib/kick-meal";
 import { BabyCard, type BabyCardData } from "@/components/baby/log/baby-card";
 import { ChildSwitcher } from "@/components/baby/log/child-switcher";
 
@@ -40,7 +43,8 @@ export default async function DashboardPage() {
   }
 
   const { db, familyId, role, user } = ctx;
-  const [data, activeKick, kickSessions, openQuestions, activeLabor, mediaBase, kids] =
+  const kickDay = localToday();
+  const [data, activeKick, kickSessions, openQuestions, activeLabor, mediaBase, kids, mealRows, lastKind] =
     await Promise.all([
     getDashboard(db, familyId, user.id),
     getActiveKickSession(db, familyId),
@@ -49,7 +53,16 @@ export default async function DashboardPage() {
     getActiveLaborSession(db, familyId),
     familyMediaBase(familyId),
     listChildren(db, familyId),
+    // มื้อของวันนี้เริ่มวันนี้เสมอ — ชั่วโมงต่อของมื้อเย็นเมื่อวานที่ข้ามเที่ยงคืนถูกจัดไปวันของมันเอง
+    listMealSessions(db, familyId, kickDay),
+    lastKickKind(db, familyId),
   ]);
+
+  /** วิธีที่การ์ดแสดง — กติกาเดียวกับหน้า /kicks: รอบที่เปิดอยู่ก่อน แล้ววิธีที่ใช้ล่าสุด */
+  const mealMode = activeKick ? activeKick.kind === "kick_meal" : lastKind === "kick_meal";
+  const mealToday = mealMode
+    ? (buildMealDays(mealRows).find((d) => d.day === kickDay) ?? emptyDay(kickDay))
+    : null;
 
   // now มาจาก getDashboard ไม่ใช่เรียก Date.now() ใน render
   // เพราะ react-hooks/purity ห้ามฟังก์ชัน impure ใน component แม้เป็น server component
@@ -134,6 +147,8 @@ export default async function DashboardPage() {
             active={activeKick != null}
             lastDurationMs={kickSessions[0]?.durationMs ?? null}
             avgMs={averageMs(kickSessions)}
+            meal={mealToday}
+            tenCountedToday={kickSessions[0]?.startedAt.slice(0, 10) === kickDay}
           />
           <LaborCard week={data.ga?.weeks ?? null} active={activeLabor != null} />
         </div>

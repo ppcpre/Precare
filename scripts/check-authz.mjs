@@ -73,6 +73,8 @@ const ACTION_RULES = {
   "baby-log.ts": ["editorAction"],
   // เตือนบันทึกลูกเป็นของคนตั้งคนเดียว viewer ตั้งให้ตัวเองได้ (ไม่แก้ข้อมูลครอบครัว)
   "baby-reminder.ts": ["memberAction"],
+  // เตือนนับลูกดิ้นหลังอาหาร — ของคนตั้งคนเดียว viewer ตั้งให้ตัวเองได้
+  "kick-reminder.ts": ["memberAction"],
   // ยาและไข้ของลูก — ของครอบครัว ทุกคนเห็น viewer บันทึกไม่ได้
   "child-care.ts": ["editorAction"],
   "visit.ts": ["editorAction"],
@@ -151,7 +153,7 @@ for (const f of readdirSync(actionsDir).filter((n) => n.endsWith(".ts"))) {
  * ซึ่งเจ้าตัวจะไม่รู้เลยว่าเลขเปลี่ยน และยอดของเขาก็ผิดไปตลอด
  * การซ่อนปุ่มใน UI ไม่นับเป็นด่าน เพราะยิง action ตรงๆ ได้
  */
-const PER_USER_TABLES = ["foodLogs", "medications"];
+const PER_USER_TABLES = ["foodLogs", "medications", "kickMealReminders"];
 for (const f of readdirSync(actionsDir).filter((n) => n.endsWith(".ts"))) {
   const src = readFileSync(join(actionsDir, f), "utf8");
   for (const t of PER_USER_TABLES) {

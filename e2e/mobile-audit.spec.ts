@@ -31,6 +31,8 @@ const PAGES = [
   "/medications",
   "/food/history",
   "/kicks",
+  "/kicks?m=meal",
+  "/kicks/reminders",
   "/labor",
   "/visit",
   "/visit/questions",
@@ -74,7 +76,9 @@ test("มือถือ: ไม่มีหน้าไหนล้นออก
      * ลูปนี้จะวัดหน้าอื่นแล้วผ่านฉลุยโดยไม่มีใครรู้ว่าไม่ได้วัดอะไรเลย
      * เคยเป็นแบบนั้นมาแล้ว — เทสต์เขียวในเครื่อง แต่ CI จับบั๊กปุ่มเล็กได้
      */
-    expect(new URL(page.url()).pathname, `${path} ถูก redirect ไปหน้าอื่น`).toBe(path);
+    // รวม query ด้วย — บางหน้าวัดแยกตาม ?m= (วิธีนับลูกดิ้น)
+    const at = new URL(page.url());
+    expect(at.pathname + at.search, `${path} ถูก redirect ไปหน้าอื่น`).toBe(path);
 
     const report = await page.evaluate((min) => {
       const doc = document.documentElement;

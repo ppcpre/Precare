@@ -28,6 +28,7 @@ import {
   recordKick,
   undoKick,
 } from "@/actions/kicks";
+import { StrengthPicker } from "./strength-picker";
 
 /**
  * หน้าจอตอนนับหลังอาหาร — ล็อกเวลา 1 ชั่วโมง ไม่ล็อกจำนวน
@@ -85,7 +86,9 @@ export function MealCounter({
     undo.execute({ sessionId: session.id });
   }
 
-  const save = () => finish.execute({ sessionId: session.id, at: localIso() });
+  /** ไม่บังคับเลือก — มื้อที่ต่ำกว่าเกณฑ์ สิ่งสำคัญคือติดต่อโรงพยาบาล ไม่ใช่กรอกให้ครบ */
+  const [strength, setStrength] = useState<number | null>(null);
+  const save = () => finish.execute({ sessionId: session.id, at: localIso(), strength });
 
   if (over) {
     const low = isBelowMin(count);
@@ -139,6 +142,8 @@ export function MealCounter({
             </p>
           </>
         )}
+
+        {canEdit && <StrengthPicker value={strength} onChange={setStrength} label="มื้อนี้ลูกดิ้นแรงแค่ไหน" />}
 
         {canEdit && (
           <div className="flex flex-col gap-2 pt-1">
