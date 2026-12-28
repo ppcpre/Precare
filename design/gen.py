@@ -2021,6 +2021,162 @@ write('KickEarly.dc.html', screen(
     gap=14),
   bottomnav(0)), h=820)
 
+# ============================================================
+#  นับลูกดิ้นแบบหลังอาหาร 3 มื้อ — เสนอใหม่ (รอ approve)
+#
+#  วิธีที่สองที่โรงพยาบาลไทยสอน ต่างจากนับครบ 10 ตรงที่ "ล็อกเวลา ไม่ล็อกจำนวน"
+#  — มื้อละ 1 ชั่วโมง นับได้เท่าไหร่ก็เท่านั้น วันหนึ่งจึงมี 3 รอบ
+#
+#  ⚠️ เกณฑ์ตัวเลขยังไม่ใส่ (ช่องเส้นประ "เกณฑ์ ?") จนกว่าจะได้แหล่งอ้างอิงจริง
+#     ภาพ infographic ที่ได้มาตัวเลขขัดกันเอง ใช้เป็นแหล่งไม่ได้
+#  ข้อความในหน้าจอตัดให้เหลือน้อยที่สุดตามที่ขอ — กติกาครบอยู่หน้านับแล้ว
+# ============================================================
+
+MEALS = ['เช้า', 'กลางวัน', 'เย็น']
+
+def tbd(t='เกณฑ์ ?'):
+    """ค่าที่ยังรอแหล่งอ้างอิง — ทำให้เห็นชัดว่ายังไม่ใช่ตัวเลขจริง"""
+    return ('<span style="border: 1.5px dashed %s; color: %s; border-radius: 6px; padding: 0 6px; '
+            'font-size: inherit; white-space: nowrap;">%s</span>') % (WARN, IN6, t)
+
+def meal_row(name, state, count=None, at=None, last=False):
+    """แถวมื้อในการ์ดวันนี้ — done / low / todo / counting"""
+    sep = '' if last else 'border-bottom: 1px solid %s;' % CR200
+    if state in ('done', 'low'):
+        c = BAD if state == 'low' else IN9
+        right = row(txt('%d ครั้ง' % count, 16, c, 600),
+                    ic('alert' if state == 'low' else 'check', 18, BAD if state == 'low' else OK, 2), gap=8)
+        sub = txt(at, 12, IN4)
+    elif state == 'counting':
+        right = badge('กำลังนับ · เหลือ 42 นาที', 'now')
+        sub = txt('เริ่ม ' + at, 12, IN4)
+    else:
+        right = btn('เริ่มนับ', 'secondary', ic('play', 15, BR7, 2), full=False, h=38)
+        sub = txt('ยังไม่ได้นับ', 12, IN4)
+    return ('<div style="display: flex; align-items: center; justify-content: space-between; '
+            'gap: 12px; padding: 12px 0; %s">%s%s</div>'
+            ) % (sep, col(txt(name, 15, IN9, 500), sub, gap=2), right)
+
+def time_bar(pct):
+    return ('<div style="height: 6px; background: %s; border-radius: 9999px; overflow: hidden;">'
+            '<div style="width: %d%%; height: 100%%; background: %s;"></div></div>') % (CR200, pct, PE5)
+
+def foot_bar(*parts):
+    return ('<div style="flex: none; padding: 12px 16px 20px; background: %s; border-top: 1px solid %s; '
+            'display: flex; flex-direction: column; gap: 8px;">%s</div>') % (WHITE, CR200, ''.join(parts))
+
+WARN_ALWAYS = card(
+    row(ic('alert', 17, WARN, 1.9),
+        txt('ถ้ารู้สึกว่าลูกดิ้นน้อยลงหรือผิดไปจากเดิม ให้ติดต่อโรงพยาบาลทันที ไม่ต้องรอนับให้ครบ',
+            13, IN6, extra='line-height: 1.6;'), gap=8, align='flex-start'),
+    pad=14, bg=CR100, border=CR300, gap=0)
+
+# ---------- 1. วันนี้ · โหมดหลังอาหาร ----------
+write('KickMealToday.dc.html', screen(
+  topbar('นับลูกดิ้น', left=ic('chevL', 22, IN6)),
+  body(
+    # เลือกวิธีครั้งเดียว ระบบจำไว้ให้ทั้งครอบครัว — ไม่ต้องเลือกใหม่ทุกวัน
+    segmented(['ครบ 10 ครั้ง', 'หลังอาหาร 3 มื้อ'], sel=1),
+    card(
+      row(txt('วันนี้', 15, IN9, 600), txt('รวม 9 ครั้ง', 14, IN6), justify='space-between'),
+      '<div>%s%s%s</div>' % (meal_row('เช้า', 'done', 5, '08:10–09:10'),
+                             meal_row('กลางวัน', 'done', 4, '12:40–13:40'),
+                             meal_row('เย็น', 'todo', last=True)),
+      txt('เริ่มหลังกินเสร็จ นับ 1 ชั่วโมง', 12, IN4),
+      pad=16, gap=4),
+    WARN_ALWAYS,
+    gap=14),
+  bottomnav(1)), h=844)
+
+# ---------- 2. กำลังนับ ----------
+write('KickMealCount.dc.html', screen(
+  topbar('หลังมื้อเย็น', left=ic('x', 22, IN6)),
+  body(
+    row(stat_pill('timer', 'เหลือเวลา', '42:18'),
+        stat_pill('foot', 'ได้แล้ว', '3 ครั้ง'), gap=10),
+    time_bar(30),
+    '<div style="height: 8px;"></div>',
+    tap_target(3),
+    '<div style="height: 8px;"></div>',
+    card(row(ic('alert', 16, IN4, 1.9),
+             txt('ดิ้นรัวๆ ติดกันนับเป็น 1 ครั้ง · สะอึกไม่นับ', 12, IN6, extra='line-height: 1.5;'),
+             gap=8, align='flex-start'),
+         pad=12, bg=CR100, border=CR200, gap=0),
+    gap=12),
+  foot_bar(btn('หยุดและบันทึก', 'secondary', ic('stop', 17, BR7, 1.9)),
+           '<div style="text-align: center; font-size: 12px; color: %s;">ครบ 1 ชั่วโมง ระบบหยุดให้เอง · ปิดจอได้</div>' % IN4)),
+  h=844)
+
+# ---------- 3. ครบชั่วโมง ----------
+write('KickMealDone.dc.html', screen(
+  topbar('หลังมื้อเย็น', left=ic('x', 22, IN6)),
+  body(
+    col(('<div style="width: 88px; height: 88px; border-radius: 9999px; background: %s; display: flex; '
+         'align-items: center; justify-content: center; margin: 0 auto;">%s</div>') % (PE1, ic('foot', 40, PE7, 1.6)),
+        txt('มื้อเย็น 6 ครั้ง', 20, IN9, 600, 'text-align: center;'),
+        txt('ครบ 1 ชั่วโมง', 15, IN6, extra='text-align: center;'),
+        gap=10, extra='padding: 20px 0 6px;'),
+    row(stat_pill('foot', 'เช้า', '5'), stat_pill('foot', 'กลางวัน', '4'),
+        stat_pill('foot', 'เย็น', '6'), gap=8),
+    row(txt('รวมวันนี้', 14, IN6), txt('15 ครั้ง', 16, IN9, 600), justify='space-between',
+        extra='padding: 0 4px;'),
+    gap=14),
+  foot_bar(btn('บันทึก', 'primary'))), h=844)
+
+# ---------- 4. น้อยกว่าเกณฑ์ ----------
+write('KickMealLow.dc.html', screen(
+  topbar('หลังมื้อเย็น', left=ic('x', 22, IN6)),
+  body(
+    row(stat_pill('timer', 'ครบ', '1 ชั่วโมง'),
+        stat_pill('foot', 'ได้', '2 ครั้ง', color=BAD), gap=10),
+    escalate_card('มื้อนี้ได้ 2 ครั้ง ไม่ถึง %s' % tbd(),
+                  'ควรติดต่อโรงพยาบาล นับต่ออีก 1 ชั่วโมงไปพร้อมกันได้', urgent=True),
+    gap=12),
+  foot_bar(btn('นับต่ออีก 1 ชั่วโมง', 'primary', ic('play', 17, WHITE, 2)),
+           btn('บันทึกแค่นี้', 'secondary'))), h=844)
+
+# ---------- 5. ประวัติ ----------
+def meal_day(date_txt, counts, low=None):
+    """counts ใส่ None = มื้อที่ไม่ได้นับ — ห้ามนับเป็น 0 เพราะ 0 แปลว่าลูกไม่ดิ้น"""
+    cells = []
+    for i, c in enumerate(counts):
+        bad = low == i
+        v = '—' if c is None else str(c)
+        cells.append(col(txt(MEALS[i], 11, IN4), txt(v, 15, BAD if bad else (IN4 if c is None else IN9), 600),
+                         gap=1, extra='align-items: center; flex: 1;'))
+    total = sum(c for c in counts if c is not None)
+    return card(row(col(txt(date_txt, 14, IN9), gap=0, extra='flex: 1.4;'),
+                    *cells,
+                    col(txt('รวม', 11, IN4), txt(str(total), 15, IN9, 600), gap=1,
+                        extra='align-items: flex-end; flex: 1;'),
+                    gap=4), pad=12, gap=0)
+
+def day_bars(items):
+    mx = max(v for _, v, _ in items) or 1
+    out = []
+    for lbl, v, flag in items:
+        h = max(4, int(round(v / mx * 60)))
+        out.append('<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px;">'
+                   '<div style="height: 64px; display: flex; align-items: flex-end;">'
+                   '<div style="width: 20px; height: %dpx; border-radius: 5px; background: %s;"></div></div>'
+                   '<span style="font-size: 10px; color: %s;">%s</span></div>'
+                   % (h, BAD if flag else PE5, IN4, lbl))
+    return card(txt('รวมต่อวัน', 14, IN6),
+                '<div style="display: flex; gap: 4px; align-items: flex-end;">%s</div>' % ''.join(out),
+                pad=14, gap=12)
+
+write('KickMealHistory.dc.html', screen(
+  topbar('ประวัติการนับ', left=ic('chevL', 22, IN6)),
+  body(
+    day_bars([('อ.', 16, 0), ('พ.', 14, 0), ('พฤ.', 15, 0), ('ศ.', 9, 1),
+              ('ส.', 13, 0), ('อา.', 17, 0), ('จ.', 15, 0)]),
+    meal_day('จ. 28 ธ.ค.', [5, 4, 6]),
+    meal_day('อา. 27 ธ.ค.', [6, 5, 6]),
+    meal_day('ส. 26 ธ.ค.', [5, None, 8]),
+    meal_day('ศ. 25 ธ.ค.', [4, 3, 2], low=2),
+    gap=10),
+  bottomnav(1)), h=844)
+
 
 
 # ============================================================
@@ -3567,6 +3723,14 @@ GROUPS = [
 ตัวเลขที่ครบ 10 ไม่ได้แปลว่าปลอดภัย ตัดปุ่มโทรออกแล้ว เหลือแถบเตือนสีแดง จึงไม่ต้องเก็บเบอร์โรงพยาบาลในระบบ
 ปุ่มแตะทำใหญ่เต็มจอ เพราะใช้ตอนนอนตะแคงด้วยมือเดียว บางทีหลับตาอยู่ด้วย
 ประเด็นที่ต้องตัดสินใจ อยู่ในโน้ตใต้แถว"""),
+ ('kickmeal', 'นับลูกดิ้น · หลังอาหาร 3 มื้อ — เสนอใหม่',
+  ['KickMealToday.dc.html','KickMealCount.dc.html','KickMealDone.dc.html',
+   'KickMealLow.dc.html','KickMealHistory.dc.html'],
+  """นับหลังอาหาร 3 มื้อ — ยังไม่ได้ลงมือ รอ approve
+ล็อกเวลา ไม่ล็อกจำนวน: มื้อละ 1 ชม. วันละ 3 รอบ · เลือกวิธีครั้งเดียว ระบบจำไว้
+ช่องเส้นประ "เกณฑ์ ?" = รอแหล่งอ้างอิงจริง (เช่นสมุดสีชมพู กรมอนามัย) ห้ามเดาตัวเลข
+มื้อที่ไม่ได้นับแสดง — ไม่ใช่ 0 เพราะ 0 แปลว่าลูกไม่ดิ้น
+ยังไม่ตัดสิน: ถามความแรง 1–5 ไหม · เตือนหลังอาหารไหม"""),
  ('consent', 'Consent + PDPA — เสนอใหม่',
   ['ConsentSignup.dc.html','ConsentDetail.dc.html','ConsentInvite.dc.html',
    'ConsentSettings.dc.html','ConsentWithdraw.dc.html'],
@@ -3621,6 +3785,8 @@ heights = {'CostEntry.dc.html':900,'CostSheet.dc.html':1180,'CostMonthly.dc.html
            'CostDesktop.dc.html':720,'CostEmpty.dc.html':820,'CostGroups.dc.html':1000,'CostMonthly.dc.html':1000,'CostMonthEmpty.dc.html':1000,
            'KickEntry.dc.html':900,'KickCount.dc.html':980,'KickDone.dc.html':900,
            'KickSlow.dc.html':1020,'KickHistory.dc.html':1060,'KickEarly.dc.html':820,
+           'KickMealToday.dc.html':844,'KickMealCount.dc.html':844,'KickMealDone.dc.html':844,
+           'KickMealLow.dc.html':844,'KickMealHistory.dc.html':844,
            'MediaAlbum.dc.html':960,'MediaUpload.dc.html':900,'MediaLimit.dc.html':820,
            'MediaApptAttach.dc.html':720,'MediaVideoView.dc.html':700,
            'ConsentSignup.dc.html':880,'ConsentDetail.dc.html':1560,'ConsentInvite.dc.html':780,
@@ -3650,6 +3816,9 @@ titles = {'Login.dc.html':'เข้าสู่ระบบ','Signup.dc.html':'
           'KickEntry.dc.html':'การ์ดบนหน้าแรก','KickCount.dc.html':'กำลังนับ',
           'KickDone.dc.html':'ครบ 10 ครั้ง','KickSlow.dc.html':'ช้ากว่าเกณฑ์ · พาไปหาหมอ',
           'KickHistory.dc.html':'ประวัติ + แนวโน้ม','KickEarly.dc.html':'ยังไม่ถึงสัปดาห์ 28',
+          'KickMealToday.dc.html':'วันนี้ · เลือกวิธี','KickMealCount.dc.html':'กำลังนับ 1 ชม.',
+          'KickMealDone.dc.html':'ครบชั่วโมง','KickMealLow.dc.html':'น้อยกว่าเกณฑ์',
+          'KickMealHistory.dc.html':'ประวัติรายวัน',
           'ConsentSignup.dc.html':'สมัคร · แยกความยินยอม','ConsentDetail.dc.html':'ดูว่าเก็บอะไรบ้าง',
           'ConsentInvite.dc.html':'รับคำเชิญ · บอกสองทาง','ConsentSettings.dc.html':'จัดการความยินยอม',
           'ConsentWithdraw.dc.html':'ลบบัญชี',
