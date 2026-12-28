@@ -64,6 +64,11 @@ test("แก้เวลาเริ่มให้นม: เลื่อนย
   await test.step("หยุดแล้วรายการนับตามเวลาที่แก้", async () => {
     await page.getByRole("button", { name: "หยุดและบันทึก" }).click();
     await page.waitForURL(/\/log$/, { timeout: 30_000 });
+    /**
+     * รอบอยู่ในวันที่เริ่ม ถ้ารันช่วงเที่ยงคืนถึง 00:15 เวลาเริ่มที่แก้จะเป็น 23:xx ของเมื่อวาน
+     * หน้าวันนี้จึงไม่มี ต้องดูหน้าเมื่อวาน (เคยล้มบน CI ตอน 00:12)
+     */
+    if (start > bangkokHHMM(0)) await gotoApp(page, `${childPath}/log?d=${daysAgo(1)}`);
     await expect(page.getByText(/ซ้าย 1[56] น\./).first()).toBeVisible();
   });
 });

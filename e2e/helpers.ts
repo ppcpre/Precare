@@ -8,10 +8,15 @@ export const uniqueEmail = (tag: string) =>
 export const PASSWORD = "e2e-Passw0rd!";
 
 /** วันที่ ISO ย้อนหลัง n วันจากวันนี้ */
+/**
+ * วันที่ตามเวลาไทย ย้อนจากวันนี้ — ต้องตรงกับ "วันนี้" ของเบราว์เซอร์ (timezoneId: Asia/Bangkok)
+ *
+ * เดิมใช้วันที่ของเครื่องที่รันเทสต์ ซึ่งบน CI เป็น UTC: ตั้งแต่เที่ยงคืนถึง 7 โมงเช้าเวลาไทย
+ * สองฝั่งเห็นคนละวัน "เมื่อวาน" ของเทสต์จึงเป็นเมื่อวานซืนของแอป (food.spec ล้มตอน 00:12)
+ * ไทยไม่มีเวลาออมแสง บวก 7 ชั่วโมงตรงๆ ได้
+ */
 export function daysAgo(n: number) {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0, 10);
+  return new Date(Date.now() + 7 * 3600_000 - n * 86_400_000).toISOString().slice(0, 10);
 }
 
 /**

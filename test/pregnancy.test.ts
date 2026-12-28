@@ -5,7 +5,7 @@
  * ในฟอร์ม, และ countdown วันคลอด ล้วนมาจากที่นี่ทั้งหมด
  * มาตรฐาน: ครบกำหนด = 40 สัปดาห์ = 280 วันนับจาก LMP
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   calculateDueDate,
   calculateGestationalAge,
@@ -148,5 +148,31 @@ describe("isPostpartum", () => {
 
   it("เลยกำหนดเกิน 14 วัน = เข้าสู่ postpartum", () => {
     expect(isPostpartum("2026-12-15", at("2026-12-30"))).toBe(true);
+  });
+});
+
+/**
+ * "วันนี้" ต้องเป็นวันตามเวลาไทย ไม่ใช่ของ worker (UTC)
+ *
+ * เดิมใช้ new Date() ตรงๆ: ตั้งแต่เที่ยงคืนถึง 7 โมงเช้าเวลาไทย อายุครรภ์ช้าไปหนึ่งวัน
+ * สัปดาห์ใหม่ขึ้นตอน 7 โมงแทนเที่ยงคืน — e2e จับได้ตอนรันบน CI เวลา 00:30
+ */
+describe("วันนี้ตามเวลาไทย", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("00:30 เวลาไทย = วันใหม่แล้ว แม้ UTC ยังเป็นเมื่อวาน", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-28T17:30:00Z")); // 29 ธ.ค. 00:30 เวลาไทย
+    // LMP 168 วันก่อน 29 ธ.ค. = 14 ก.ค.
+    const ga = calculateGestationalAge("2026-07-14");
+    expect(ga).toMatchObject({ weeks: 24, days: 0 });
+    expect(daysUntilDueDate("2026-12-30")).toBe(1);
+  });
+
+  it("23:30 เวลาไทย ยังเป็นวันเดิม", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-29T16:30:00Z")); // 29 ธ.ค. 23:30 เวลาไทย
+    expect(calculateGestationalAge("2026-07-14")).toMatchObject({ weeks: 24, days: 0 });
+    expect(daysUntilDueDate("2026-12-30")).toBe(1);
   });
 });

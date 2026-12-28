@@ -2,6 +2,7 @@
  * Utility สำหรับคำนวณอายุครรภ์
  * อ้างอิงมาตรฐาน: ตั้งครรภ์เต็มกำหนด = 40 สัปดาห์ (280 วัน) นับจาก LMP (Last Menstrual Period)
  */
+import { localToday } from "./local-time";
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 const PREGNANCY_LENGTH_DAYS = 280; // 40 สัปดาห์
@@ -25,10 +26,18 @@ export interface GestationalAge {
   trimester: 1 | 2 | 3;
 }
 
+/**
+ * เที่ยงคืนของวันนี้ตามเวลาไทย (เก็บเป็น UTC เพื่อลบกับวันที่ใน DB ได้ตรงๆ)
+ *
+ * ห้ามใช้ new Date() — worker อยู่ใน UTC ตั้งแต่เที่ยงคืนถึง 7 โมงเช้าเวลาไทย
+ * อายุครรภ์จะช้าไปหนึ่งวัน และสัปดาห์ใหม่ขึ้นตอน 7 โมงแทนเที่ยงคืน
+ */
+const thaiToday = () => new Date(localToday());
+
 /** คำนวณอายุครรภ์ปัจจุบัน (สัปดาห์ + วัน) จาก LMP */
 export function calculateGestationalAge(
   lmpDate: string | Date,
-  today: Date = new Date()
+  today: Date = thaiToday()
 ): GestationalAge {
   const lmp = new Date(lmpDate);
   const diffMs = today.getTime() - lmp.getTime();
@@ -45,7 +54,7 @@ export function calculateGestationalAge(
 }
 
 /** จำนวนวันที่เหลือถึงวันคาดคลอด (ค่าติดลบ = เลยกำหนดแล้ว) */
-export function daysUntilDueDate(dueDate: string | Date, today: Date = new Date()): number {
+export function daysUntilDueDate(dueDate: string | Date, today: Date = thaiToday()): number {
   const edd = new Date(dueDate);
   return Math.ceil((edd.getTime() - today.getTime()) / MS_PER_DAY);
 }
